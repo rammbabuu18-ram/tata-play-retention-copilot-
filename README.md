@@ -98,3 +98,139 @@ Tata-Play-Project/
 │
 └── sql/
     └── queries.sql
+
+
+
+# Part B — Churn Prediction
+
+## 1. Problem Framing
+
+The objective is to predict which Tata Play subscribers are likely to churn so the retention team can contact them before they leave.
+
+- **Target column:** `churned`
+- **Problem type:** Binary classification
+- **Class balance:** 514 churners out of 2,400 subscribers (21.42%)
+- **Missed churner cost:** ₹1,200
+- **Unnecessary retention offer cost:** ₹300
+
+## 2. Modeling Dataset and Data Leakage
+
+Recharge behaviour features were created using recharge records from 1 October 2025 to 31 March 2026.
+
+Features include:
+- `n_success_6m`
+- `n_failed_6m`
+- `recency_days`
+
+The dataset was split using stratified sampling and random_state=42.
+
+| Dataset | Rows | Churners |
+|---|---:|---:|
+| Training | 1,440 | 308 |
+| Validation | 480 | 103 |
+| Test | 480 | 103 |
+
+The following columns were excluded from the final models because they contain data leakage:
+
+- `closure_request_logged`
+- `next_cycle_recharge_inr`
+
+A leakage experiment showed validation F1 of 0.961 with leakage columns versus 0.509 without them. This confirmed that they must not be used for genuine churn prediction.
+
+## 3. Preprocessing
+
+A scikit-learn ColumnTransformer was used:
+
+- Numeric features: median imputation and StandardScaler.
+- Categorical features: most-frequent imputation and OneHotEncoder.
+- Unknown categories are handled using `handle_unknown="ignore"`.
+
+The preprocessing pipeline was fitted using training data only. The transformed dataset contained 32 features.
+
+## 4. Models and Evaluation
+
+Models evaluated:
+- Majority-class baseline
+- Logistic Regression
+- Decision Tree
+- Random Forest
+
+The unrestricted Decision Tree and Random Forest achieved perfect training accuracy, indicating overfitting.
+
+The Decision Tree depth experiment achieved its best validation F1 of 0.545 at depth 6.
+
+### Cross-validation tuning
+
+Stratified 5-fold cross-validation was used, with F1 as the scoring metric.
+
+| Model | Best parameters | Mean CV F1 | CV standard deviation |
+|---|---|---:|---:|
+| Logistic Regression | C=10 | 0.506 | 0.029 |
+| Random Forest | max_depth=8, max_features=5, n_estimators=50 | 0.456 | 0.046 |
+
+## 5. Business Cost and Threshold Selection
+
+The cost formula was:
+
+Business Cost = (False Negatives × ₹1,200) + (False Positives × ₹300)
+
+Thresholds from 0.10 to 0.90 were evaluated using validation data only.
+
+| Model | Selected threshold | Validation business cost |
+|---|---:|---:|
+| Logistic Regression | 0.20 | ₹56,700 |
+| Random Forest | 0.30 | ₹51,600 |
+
+Random Forest was selected because it achieved the lowest validation business cost.
+
+## 6. Final Test Results
+
+The selected Random Forest model was evaluated on the untouched test dataset.
+
+- Selected threshold: 0.30
+- True Negatives: 315
+- False Positives: 62
+- False Negatives: 33
+- True Positives: 70
+- Accuracy: 0.802
+- Precision: 0.530
+- Recall: 0.680
+- F1 score: 0.596
+- Test business cost: ₹58,200
+
+The no-action business cost was ₹123,600. The selected model reduced this cost by ₹65,400.
+
+The model passed all required targets:
+- Test business cost ≤ ₹74,160
+- Recall ≥ 0.55
+- F1 ≥ 0.50
+
+## 7. Feature Importance and Interpretation
+
+Top Random Forest features:
+
+| Feature | Importance |
+|---|---:|
+| support_calls_90d | 0.2129 |
+| n_success_6m | 0.0852 |
+| recency_days | 0.0836 |
+| tenure_months | 0.0729 |
+| hd_hours_per_week | 0.0646 |
+
+Important Logistic Regression coefficients:
+
+- `support_calls_90d`: +1.0738
+- `n_failed_6m`: +0.2140
+- `tenure_months`: -0.5124
+- `auto_renew_Yes`: -1.3280
+
+These values indicate associations learned by the models, not proof of causation.
+
+## 8. Saved Outputs
+
+- `outputs/churn_model.joblib` — saved Random Forest pipeline, including preprocessing.
+- `outputs/test_scores.csv` — churn probabilities and actual churn labels for all 480 test subscribers.
+
+The saved model was reloaded successfully, and its predictions matched the original model predictions.
+
+The test dataset was not used to fit preprocessing, tune model parameters, or select the decision threshold. It was reserved for final evaluation.
