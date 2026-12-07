@@ -383,3 +383,165 @@ evaluation of future retention performance.
 - `outputs/segments.csv` — 2,400 rows with subscriber ID, segment ID and segment name.
 - `outputs/retention_priority.csv` — 15 rows with churn probability,
   predicted next recharge, revenue at risk, segment name and actual churn label.
+
+
+# Part D — Support Copilot
+
+## Task 1: Reliable LLM Client
+
+Implemented `llm_client.py` with:
+- Mock and live modes using the `LLM_MODE` environment variable.
+- Bearer-token authorization and JSON request payloads.
+- HTTP 429 retry handling with exponential backoff.
+- Maximum three retries.
+- Clear errors for unsuccessful HTTP responses.
+- Response truncation notice when finish reason is `length`.
+
+Tests:
+- Missing authorization: HTTP 401.
+- Incorrect endpoint: HTTP 404.
+- Token limit: response truncated at 3 tokens.
+- Conversation memory: earlier user information is available when included in messages.
+- Rate limits: 30 successful simple calls required 33 mock requests, recovering 3 rate-limited responses.
+
+Live mode requires `OPENAI_API_KEY` and optionally `LLM_API_URL`. No live API call is required for reproduction.
+
+## Task 2: Few-Shot Ticket Classification
+
+Implemented three LangChain prompt chains:
+1. Weak prompt.
+2. Strong zero-shot prompt.
+3. Strong few-shot prompt with 13 examples.
+
+Evaluated 146 readable tickets.
+
+| Prompt | Valid labels | Correct | Accuracy | Recovered 429s |
+|---|---:|---:|---:|---:|
+| Weak | 0/146 | 0 | 0% | 18 |
+| Zero-shot | 146/146 | 123 | 84.25% | 18 |
+| Few-shot | 146/146 | 142 | 97.26% | 18 |
+
+Output: `outputs/ticket_classification.csv`
+
+The four few-shot errors involved tickets containing competing intents or negation. The prompt can be improved by explicitly identifying the customer's primary requested action and resolving negated or secondary intents.
+
+Chain-of-thought is unnecessary for this four-label classification task because a concise label-only answer is sufficient.
+
+## Task 3: Validated Structured Extraction
+
+Implemented a Pydantic `TicketRecord` schema with:
+- Optional subscriber ID.
+- Category restricted to five allowed values.
+- Urgency from 1 to 5.
+- Boolean refund indicator.
+
+Validation tests confirmed string-to-integer conversion and rejection of invalid urgency and category values.
+
+Results across 150 tickets:
+
+| Outcome | Count |
+|---|---:|
+| Valid on first attempt | 118 |
+| Valid after retry | 28 |
+| Manual review | 4 |
+| Total | 150 |
+
+First-attempt failures:
+- 16 invalid JSON responses.
+- 6 invalid urgency values.
+- 10 invalid category values.
+
+There were 23 recovered rate-limit responses. Among 146 successfully extracted records, 31 indicated a refund request and 75 had no subscriber ID.
+
+Output: `outputs/ticket_extractions.jsonl`
+
+In production, manual-review cases should enter a human support queue rather than being silently discarded or automatically acted upon.
+
+## Task 4: Retrieval-Augmented Generation (RAG)
+
+Implemented overlapping policy chunking and an in-memory Chroma vector database using cosine similarity and the `all-MiniLM-L6-v2` embedding model.
+
+Initial configuration: chunk size 400 characters, overlap 60 characters.
+
+The five policy documents produced 13 chunks.
+
+Retrieval evaluation:
+
+| Metric | Result |
+|---|---:|
+| Answerable questions retrieved correctly in top 1 | 12/12 |
+| Answerable questions retrieved correctly in top 3 | 12/12 |
+| Keyword baseline top 1 | 9/12 |
+| Grounded expected facts answered correctly | 12/12 |
+| Unanswerable questions safely rejected | 4/4 |
+
+Answerable top-1 similarity ranged from approximately 0.334 to 0.637, with a mean of 0.514.
+
+The highest unanswerable similarity was approximately 0.304. The midpoint threshold was approximately 0.319. This is a narrow separation, so threshold decisions should be monitored.
+
+The closest unanswerable question was about international roaming. It had similarity approximately 0.304 because it shares general telecom vocabulary with the policy documents, but the policies do not establish an international roaming service.
+
+Semantic retrieval captures meaning and paraphrases, whereas keyword retrieval depends on overlapping words.
+
+Smaller chunk experiment:
+
+| Configuration | Number of chunks | Expected facts in top 3 |
+|---|---:|---:|
+| 400 / 60 | 13 | 12/12 |
+| 200 / 30 | 25 | 11/12 |
+
+Smaller chunks sometimes separate a policy condition from its related action, reducing the context available to the answer generator.
+
+Output: `outputs/rag_eval.csv`
+
+## Task 5: Retention Copilot
+
+Implemented `features.py` to share the same 16 churn-model features used in Part B.
+
+The copilot:
+- Reads subscriber details and recharge history from SQLite.
+- Calculates churn probabilities using the saved Part B model.
+- Verifies that re-scored probabilities match the priority list to four decimal places.
+- Assigns High, Medium, and Low risk bands.
+- Retrieves the top three policy chunks.
+- Generates structured retention recommendations.
+- Validates AI responses using Pydantic and retries invalid responses.
+
+Risk rules:
+- High: probability >= 0.40
+- Medium: probability >= 0.20 and < 0.40
+- Low: probability < 0.20
+
+Retention policy:
+- High risk with at least 3 failed recharges: auto-renew setup call and 7-day grace extension.
+- Otherwise, High risk with at least 12 months tenure: 15% loyalty discount on the next three recharges.
+- Otherwise, High risk: free add-on pack for 2 months.
+- Medium or Low risk: no offer.
+
+Results for the 15 highest-priority subscribers:
+
+| Metric | Result |
+|---|---:|
+| Valid retention briefs | 15/15 |
+| Policy recommendations matching rules | 15/15 |
+| High-risk subscribers | 15 |
+| Medium-risk subscribers | 0 |
+| Low-risk subscribers | 0 |
+| Auto-renew and grace extension | 4 |
+| Loyalty discount | 5 |
+| Free add-on pack | 6 |
+| No offer | 0 |
+
+All 15 briefs referenced `retention_offers_policy.txt`.
+
+Output: `outputs/retention_briefs.jsonl`
+
+## Limitations and Next Steps
+
+1. **Synthetic data:** Results are based on generated subscriber and recharge records, not real customer behaviour.
+2. **Single observation window:** Features use recharge history through March 31, 2026. Model performance may change over time.
+3. **Mock LLM:** The deterministic mock service does not represent the variability or quality of a production language model.
+4. **Test-set priority list:** The retention copilot processes the 15 subscribers in the supplied priority list. Production prioritization should use fresh customer data.
+5. **Narrow RAG threshold margin:** The separation between answerable and unanswerable retrieval similarities is small. More evaluation data and threshold calibration are needed.
+6. **Offer eligibility history:** The current copilot does not check whether a subscriber accepted an offer in the previous 180 days. This must be added before real offers are issued.
+7. **Human approval:** Production retention offers should be reviewed and logged by the retention desk before activation.

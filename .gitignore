@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.env
+.venv/
+venv/
+.DS_Store
+*.log
+
+# Local Colab and authentication files
+.config/
+sample_data/
+git-askpass.sh

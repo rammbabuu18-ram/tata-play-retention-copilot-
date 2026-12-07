@@ -1,0 +1,50 @@
+
+PART D - TASK 2: PROMPT DESIGN AND FEW-SHOT CLASSIFICATION
+
+Dataset:
+- Total tickets: 150
+- Readable tickets: 146
+- Unreadable tickets: 4
+- Few-shot examples: 13
+
+Classification results:
+
+1. Weak prompt:
+   Valid labels: 0/146
+   Accuracy: 0%
+   Recovered rate limits: 18
+
+2. Strong zero-shot prompt:
+   Valid labels: 146/146
+   Correct predictions: 123
+   Accuracy: 84.25%
+   Recovered rate limits: 18
+
+3. Few-shot prompt:
+   Valid labels: 146/146
+   Correct predictions: 142
+   Accuracy: 97.26%
+   Recovered rate limits: 18
+
+Four few-shot mistakes:
+- T0041: plan_change predicted as billing.
+- T0094: cancellation predicted as signal.
+- T0110: signal predicted as cancellation.
+- T0136: signal predicted as cancellation.
+
+Common pattern:
+All four tickets contain words associated with two different categories.
+The classifier sometimes gives more weight to misleading keywords
+than to the customer's main intention.
+
+Proposed two-sentence improvement:
+Instruct the classifier to identify the customer's primary requested
+action rather than relying on isolated keywords, and explicitly handle
+negation and competing intents. When two issues appear, prioritize the
+customer's stated request and use the surrounding context to determine
+the main category.
+
+Chain-of-thought:
+Detailed chain-of-thought is not necessary for this task because the
+classifier only needs to return one of four labels. A short internal
+decision rule and a concise label-only response are sufficient.
