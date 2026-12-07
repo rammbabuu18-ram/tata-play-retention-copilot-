@@ -1,0 +1,37 @@
+
+TATA PLAY PROJECT - DATA CLEANING AUDIT
+
+1. SUBSCRIBERS DATA
+- Raw subscriber rows: 2415
+- Duplicate rows removed: 15
+- Clean subscriber rows: 2400
+- City names standardized.
+- Auto-renew values standardized to Yes and No.
+- Missing values were preserved.
+- No missing values were filled.
+
+2. RECHARGES DATA
+- Raw recharge rows: 13055
+- Exact duplicate rows removed: 60
+- Invalid amount values rebuilt: 364 unique recharge IDs.
+- Status values standardized to lowercase.
+- Recharge dates converted to datetime.
+- Orphan recharge records removed: 10.
+- Orphan recharge amount: INR 4990.
+- Clean recharge rows: 12985.
+
+3. PLANS DATA
+- Original plans data copied without modification.
+- Total plans: 6.
+
+4. FINAL VALIDATION
+- Successful recharges: 11442
+- Failed recharges: 1422
+- Pending recharges: 121
+- Total successful recharge amount: INR 6457573
+- Subscribers who never successfully recharged: 76
+- TP00010 successful recharge count: 5
+- TP00010 final running total: INR 2490
+
+NOTE:
+Missing subscriber values were not imputed during Part A.
